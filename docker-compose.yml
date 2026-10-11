@@ -1,0 +1,10 @@
+services:
+  phantom-api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      PHANTOM_DATABASE_PATH: /data/phantom.duckdb
+    volumes:
+      - ./data:/data
+      - ./runs:/runs

@@ -1,0 +1,28 @@
+project: PHANTOM
+pipeline_version: 1
+stac:
+  api_url: null  # Set provider STAC endpoint; never hard-code personal credentials.
+  collections: []
+  max_items: 10
+storage:
+  raster_format: COG
+  array_format: Zarr
+  vector_format: GeoParquet
+  database: DuckDB
+  database_path: data/phantom.duckdb
+stages:
+  - validate_scene
+  - calibrate_geocode
+  - tile
+  - detect
+  - uncertainty_fdr
+  - ais_fusion
+  - spatial_analytics
+  - persist
+  - trigger_alert
+  - generate_brief
+reproducibility:
+  seed: 2026
+  immutable_source_data: true
+  checksum_algorithm: sha256
+  scene_disjoint_splits: true

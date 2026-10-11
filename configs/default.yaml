@@ -1,0 +1,55 @@
+project:
+  name: PHANTOM
+  random_seed: 42
+  coordinate_reference_system: "local_metric_crs_per_scene"
+
+data:
+  # Start with 3 labelled scenes in distinct conditions/regions; expand later.
+  max_scenes_for_mvp: 3
+  require_scene_disjoint_train_val_test: true
+  keep_source_data_out_of_git: true
+  record_checksums: true
+
+preprocessing:
+  preferred_input_product: "Sentinel-1 Level-1 GRD, calibrated and terrain/geocoded as appropriate"
+  intensity_domain: "linear_power"
+  preserve_original_metadata: true
+  log_compression_for_visualisation_only: true
+
+detector:
+  baseline: "ca_cfar"
+  deep_detector: "yolo_obb"
+  tile_size_pixels: 1024
+  tile_overlap_fraction: 0.20
+  confidence_threshold: 0.25
+  nms_iou_threshold: 0.5
+  length_head_enabled: true
+
+cfar:
+  guard_cells: 2
+  training_cells: 8
+  target_false_alarm_probability: 0.0001
+
+uncertainty:
+  calibration_fraction: 0.15
+  conformal_alpha: 0.10
+  ensemble_members: 3
+  fdr_q: 0.05
+
+fusion:
+  motion_model: "constant_velocity"
+  mahalanobis_gate_probability: 0.99
+  maximum_sar_ais_time_difference_seconds: 300
+  unmatched_label: "unmatched_detection"
+  dark_vessel_claim_requires_posterior: true
+
+storage:
+  detection_format: "GeoParquet"
+  raster_format: "COG or Zarr depending on access pattern"
+  database: "DuckDB for MVP; PostGIS if concurrent service needs justify it"
+
+reporting:
+  include_method_version: true
+  include_scene_identifier: true
+  include_uncertainty: true
+  mandatory_limitations_paragraph: true

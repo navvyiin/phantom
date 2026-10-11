@@ -1,0 +1,58 @@
+project: PHANTOM
+experiment_name: obb_length_multichannel_v1
+seed: 2026
+model:
+  architecture: yolo-obb
+  pretrained_weights: yolo11s-obb.pt
+  length_head:
+    enabled: true
+    target: log_length_m
+    uncertainty: heteroscedastic_gaussian_nll
+inputs:
+  vv: true
+  vh: false
+  incidence_angle: true
+  auxiliary_log_ratio_or_despeckled: true
+  sea_state_covariates: false
+ablation_matrix:
+  - name: vv_only
+    vv: true
+    vh: false
+    incidence_angle: false
+    auxiliary: false
+    sea_state: false
+  - name: vv_incidence
+    vv: true
+    vh: false
+    incidence_angle: true
+    auxiliary: false
+    sea_state: false
+  - name: vv_vh_incidence
+    vv: true
+    vh: true
+    incidence_angle: true
+    auxiliary: false
+    sea_state: false
+  - name: vv_vh_incidence_aux
+    vv: true
+    vh: true
+    incidence_angle: true
+    auxiliary: true
+    sea_state: false
+  - name: full_environment
+    vv: true
+    vh: true
+    incidence_angle: true
+    auxiliary: true
+    sea_state: true
+training:
+  epochs: 100
+  image_size: 1024
+  batch_size: 8
+  split_unit: source_scene
+  no_scene_leakage: true
+metrics:
+  iou_thresholds: [0.5, 0.75, 0.9]
+  report_chip_metrics: true
+  report_full_scene_metrics: true
+  false_alarms_area_km2: 100

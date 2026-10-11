@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PHANTOM Maritime Analyst</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{font-family:Inter,Segoe UI,Arial,sans-serif;color:#152336;background:#f3f6fa}body{margin:0}header{padding:18px 24px;background:#10233d;color:white}header h1{font-size:21px;margin:0}header p{margin:5px 0 0;color:#c9d8e8}.layout{display:grid;grid-template-columns:minmax(300px,420px) 1fr;gap:16px;padding:16px;height:calc(100vh - 95px);box-sizing:border-box}.panel{background:white;border:1px solid #d9e2ec;border-radius:12px;display:flex;flex-direction:column;min-height:0}.panel h2{font-size:15px;padding:16px;margin:0;border-bottom:1px solid #edf1f5}.chatlog{overflow:auto;flex:1;padding:16px;white-space:pre-wrap}.msg{padding:10px 12px;margin:0 0 12px;border-radius:9px;line-height:1.45;background:#f1f5f9}.msg.user{background:#e0edff}.composer{padding:12px;border-top:1px solid #edf1f5;display:flex;gap:8px}textarea{resize:vertical;min-height:60px;flex:1;border:1px solid #cbd5e1;border-radius:8px;padding:10px;font:inherit}button{border:0;border-radius:8px;padding:10px 14px;background:#185abc;color:white;font-weight:600;cursor:pointer}#map{height:100%;min-height:260px;border-radius:0 0 12px 12px}.meta{font-size:12px;color:#64748b;padding:0 16px 12px}@media(max-width:850px){.layout{grid-template-columns:1fr;height:auto}.panel{min-height:340px}#map{height:420px}}
+</style>
+</head>
+<body>
+<header><h1>PHANTOM / Maritime Intelligence</h1><p>SAR detections, uncertainty and AIS evidence. Unmatched AIS is not proof of wrongdoing.</p></header>
+<main class="layout">
+<section class="panel"><h2>Evidence analyst</h2><div id="chatlog" class="chatlog"><div class="msg">Ask about detections or evidence within the data currently loaded in the API.</div></div><div class="composer"><textarea id="question" placeholder="Compare the latest pass with the previous pass…"></textarea><button id="send">Ask</button></div><div id="status" class="meta">API: /agent · numeric answers require tool evidence</div></section>
+<section class="panel"><h2>Detection verification map</h2><div id="map"></div><div class="meta">The map renders points from /detections. Configure the API store and query area before use.</div></section>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const log=document.getElementById('chatlog'), status=document.getElementById('status');
+const map=L.map('map').setView([15,73],5); L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; OpenStreetMap'}).addTo(map);
+function addMessage(text,kind){const el=document.createElement('div');el.className='msg '+kind;el.textContent=text;log.appendChild(el);log.scrollTop=log.scrollHeight;}
+document.getElementById('send').addEventListener('click',async()=>{const q=document.getElementById('question').value.trim();if(!q)return;addMessage(q,'user');document.getElementById('question').value='';status.textContent='Running tools…';try{const r=await fetch('/agent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q})});const data=await r.json();if(!r.ok)throw new Error(data.detail||r.statusText);addMessage(data.answer,'');status.textContent=`Run ${data.run_id} · ${data.latency_ms.toFixed(1)} ms · abstained=${data.abstained}`;}catch(e){addMessage('Request failed: '+e.message,'');status.textContent='Check API configuration and logs.';}});
+async function loadDetections(){try{const r=await fetch('/detections?min_lon=40&min_lat=-5&max_lon=110&max_lat=35&limit=2000');if(!r.ok)return;const fc=await r.json();const layer=L.geoJSON(fc,{pointToLayer:(f,latlng)=>L.circleMarker(latlng,{radius:5,color:'#d97706'}),onEachFeature:(f,l)=>l.bindPopup('Detection '+(f.properties.detection_id||f.id||'unknown')+'<br>Calibrated score: '+(f.properties.score_calibrated??'not available')+'<br>Dark posterior: '+(f.properties.dark_posterior??'not available'))}).addTo(map);if(fc.count)map.fitBounds(layer.getBounds().pad(.15));}catch(e){console.debug('detections endpoint not yet available',e);}}
+loadDetections();
+</script>
+</body></html>
