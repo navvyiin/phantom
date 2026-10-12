@@ -10,7 +10,7 @@ htmlcov/
 *.egg-info/
 build/
 dist/
-data/
+/data/
 artifacts/
 outputs/
 *.tif
