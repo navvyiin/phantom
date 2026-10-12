@@ -73,6 +73,7 @@ This matrix is the project completeness checklist. `Reference implementation` me
 | M10.5 | Cost/latency per full scene | benchmark/output schema | Saved timing and price provenance | Measurement pending |
 | D1 | 12–20 page report | `docs/technical_report_outline.md` | Final rendered PDF and section/page audit | Outline only until results exist |
 | D2 | Three real scenes | data manifest | Checksums and scene metadata for 3 distinct conditions | Pending acquisition |
+| DATA-HRSID | HRSID provisional grouped split and annotation audit | `docs/data_plan.md`; `artifacts/validation/hrsid_provisional_grouped_split_seed2026.json` | Reproducible manifest, source hashes, split integrity, annotation discrepancy review | Manifest validated; source-scene provenance and annotation discrepancy unresolved; detector training pending |
 | D3 | Failure gallery with physical reasons | report assets/docs | Sidelobes, ambiguity, wind clutter and false alarms labelled | Pending real-scene results |
 | D4 | Demo video | project root/release assets | Playback and provenance review | Pending |
 | D5 | Substack write-up | `docs/substack_outline.md` | Claims trace to report results | Outline target; final write-up pending |

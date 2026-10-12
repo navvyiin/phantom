@@ -22,6 +22,56 @@ Official repository: https://github.com/chaozhong2010/HRSID
 
 Do not assume HRSID's imagery and xView3 scenes have identical resolution, radiometry, target definitions or annotation policies. Treat transfer between them as an experiment, not a guaranteed improvement.
 
+### HRSID provisional grouped validation protocol
+
+The current JPG release is stored at
+`data/raw/hrsid_jpg/HRSID_JPG`. Its separate COCO annotation files are
+`annotations/train2017.json` and `annotations/test2017.json`. The combined
+`train_test2017.json` is retained for audit/comparison and is not silently
+substituted for the separate files.
+
+A provisional development split has been generated and independently
+validated at:
+
+`artifacts/validation/hrsid_provisional_grouped_split_seed2026.json`
+
+Manifest SHA-256:
+`88de42f07082cecca0b893f392e69949eef7fe5382d4c093219874f750e082a9`
+
+The split uses seed 2026 and filename prefixes matching `^(P\d+)_` as
+provisional grouping keys. It assigns 109 groups / 2,805 images / 8,552
+annotations to training and 28 groups / 837 images / 2,495 annotations to
+validation. The official test split remains unchanged at 1,962 images and
+5,922 annotations.
+
+The manifest validation passed: it covers all 3,642 official training
+images exactly once, all referenced images exist, the training and
+validation prefixes do not overlap, and there is no exact filename overlap
+with the official test set.
+
+**Critical limitation:** filename prefixes have not been independently
+verified as original source-scene identifiers. All 136 prefixes in the
+official test set also occur in the official training set. Therefore this
+provisional split supports reproducible internal development only; it does
+not establish leakage-free evaluation on independently verified source
+scenes. Do not claim source-scene independence from this split.
+
+The source annotation JSON SHA-256 values are recorded in the manifest:
+- `train2017.json`: `b475bd3842b1a26f8f41a90d54406b633a0a8dce0afb2feb5b5a7ea3d77030b0`
+- `test2017.json`: `ca2ec30f30e377aa1667892d0fd69ccb912c09446484478d938525393ea1de7e`
+- `train_test2017.json`: `b4805aa29c3a54e580df67687106ccb0e3a181b750fc9fdc830a656037803645`
+
+A semantic comparison found 26 images whose annotations differ between
+the separate train/test files and the combined file: 22 annotations are
+missing from the combined file and 4 are added in it. This discrepancy is
+unresolved. Do not silently reconcile or repair labels; retain the audit
+reports under `artifacts/validation` and document the annotation source used
+for every experiment.
+
+The manifest and structural checks do not validate detector accuracy,
+annotation correctness, licensing, or source-scene independence. Training
+and detector evaluation remain pending.
+
 ### 3. SSDD: optional comparison dataset
 
 SSDD is a widely used SAR ship-detection benchmark with axis-aligned and rotated-box variants available through community/official project materials. Add it only after the first end-to-end pipeline works, and record the precise release and provenance. It is useful for comparison, but its sensor and scene distribution should not be conflated with a Sentinel-1-only full-scene test.
