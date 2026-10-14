@@ -20,3 +20,10 @@ outputs/
 .env.*
 !.env.example
 pytest-log.txt
+
+/runs/
+/yolo11s.pt
+
+# Python bytecode
+__pycache__/
+*.py[cod]
