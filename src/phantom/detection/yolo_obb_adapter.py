@@ -1,4 +1,4 @@
-﻿"""Ultralytics YOLO oriented-box adapter for PHANTOM inference."""
+"""Ultralytics YOLO oriented-box adapter for PHANTOM inference."""
 
 from __future__ import annotations
 
@@ -9,10 +9,7 @@ from typing import Any
 
 import numpy as np
 
-from phantom.detection.inference import (
-    DetectionCandidate,
-    TileContext,
-)
+from phantom.detection.inference import DetectionCandidate, TileContext
 
 
 def _sha256_file(path: Path) -> str:
@@ -23,6 +20,7 @@ def _sha256_file(path: Path) -> str:
             digest.update(chunk)
     return digest.hexdigest()
 
+
 class UltralyticsOBBDetector:
     """Adapt an Ultralytics OBB checkpoint to PHANTOM's TileDetector protocol.
 
@@ -32,6 +30,9 @@ class UltralyticsOBBDetector:
     explicit preprocessing choice, not a claim that masked pixels contain
     measured background values.
     """
+
+    preprocessing_method = "linear_power_percentile_1_99_to_uint8_rgb"
+    masked_pixel_fill_method = "median_scaled_valid_pixels"
 
     def __init__(
         self,
@@ -99,22 +100,18 @@ class UltralyticsOBBDetector:
         if np.any(data[valid] <= 0):
             raise ValueError("Valid linear-power pixels must be positive")
 
-        # Map valid linear-power values to an 8-bit image for a conventional
-        # pretrained YOLO image backbone. Record this preprocessing for audit.
         # Percentiles are computed only from valid pixels.
         low, high = np.percentile(data[valid], [1.0, 99.0])
         if not np.isfinite(low) or not np.isfinite(high):
             raise ValueError("Invalid SAR intensity percentiles")
-        # Scale only valid pixels: converting masked NaNs to uint8 first
-        # can emit warnings and create invalid intermediate pixel values.
+
+        # Scale only valid pixels to avoid converting masked NaNs to uint8.
         scaled = np.zeros(data.shape, dtype=np.uint8)
         if high > low:
             normalized_valid = np.clip(
                 (data[valid] - low) / (high - low), 0.0, 1.0
             )
-            scaled[valid] = np.rint(normalized_valid * 255.0).astype(
-                np.uint8
-            )
+            scaled[valid] = np.rint(normalized_valid * 255.0).astype(np.uint8)
 
         fill_value = int(np.median(scaled[valid]))
         scaled[~valid] = fill_value
@@ -191,10 +188,10 @@ class UltralyticsOBBDetector:
                     orientation_rad=angle,
                     attributes={
                         "class_id": class_id,
-                        "preprocessing": "linear_power_percentile_1_99_to_uint8_rgb",
+                        "preprocessing": self.preprocessing_method,
                         "preprocessing_low_linear_power": float(low),
                         "preprocessing_high_linear_power": float(high),
-                        "masked_pixel_fill": "median_scaled_valid_pixels",
+                        "masked_pixel_fill": self.masked_pixel_fill_method,
                         "masked_pixel_fill_value_uint8": fill_value,
                     },
                 )

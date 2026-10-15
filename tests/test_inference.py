@@ -1,8 +1,11 @@
 """Tests for geospatial prediction contracts and immutable output writers."""
 
 import json
+from dataclasses import replace
 
+import numpy as np
 import pytest
+import rasterio
 from rasterio.transform import from_origin
 
 from phantom.detection.inference import (
@@ -34,14 +37,23 @@ def tile():
 
 
 def candidate(**overrides):
-    values = dict(x_center=10.5, y_center=20.5, width=8, height=4, score_raw=0.8)
+    values = {
+        "x_center": 10.5,
+        "y_center": 20.5,
+        "width": 8,
+        "height": 4,
+        "score_raw": 0.8,
+    }
     values.update(overrides)
     return DetectionCandidate(**values)
 
 
 def test_candidate_conversion_preserves_scene_and_tile_provenance(tile):
     prediction = candidate_to_prediction(
-        candidate(), tile, band="VV", model_version="test-model",
+        candidate(),
+        tile,
+        band="VV",
+        model_version="test-model",
         processing_run_id="run-001",
     )
     assert prediction.row == pytest.approx(120.5)
@@ -54,6 +66,17 @@ def test_candidate_conversion_preserves_scene_and_tile_provenance(tile):
     assert prediction.score_semantics == "uncalibrated_detector_score"
     assert -180 <= prediction.lon <= 180
     assert -90 <= prediction.lat <= 90
+
+
+def test_candidate_orientation_is_preserved(tile):
+    prediction = candidate_to_prediction(
+        candidate(orientation_rad=0.25),
+        tile,
+        band="VV",
+        model_version="test-model",
+        processing_run_id="run-001",
+    )
+    assert prediction.orientation_rad == pytest.approx(0.25)
 
 
 def test_stable_id_is_repeatable(tile):
@@ -78,22 +101,31 @@ def test_stable_id_is_repeatable(tile):
 def test_invalid_candidate_is_rejected(tile, overrides):
     with pytest.raises(ValueError):
         candidate_to_prediction(
-            candidate(**overrides), tile, band="VV",
-            model_version="m1", processing_run_id="r1",
+            candidate(**overrides),
+            tile,
+            band="VV",
+            model_version="m1",
+            processing_run_id="r1",
         )
 
 
 def test_invalid_band_is_rejected(tile):
     with pytest.raises(ValueError, match="band"):
         candidate_to_prediction(
-            candidate(), tile, band="HH",
-            model_version="m1", processing_run_id="r1",
+            candidate(),
+            tile,
+            band="HH",
+            model_version="m1",
+            processing_run_id="r1",
         )
 
 
 def test_json_writer_round_trip_and_refuses_overwrite(tile, tmp_path):
     prediction = candidate_to_prediction(
-        candidate(), tile, band="VV", model_version="m1",
+        candidate(),
+        tile,
+        band="VV",
+        model_version="m1",
         processing_run_id="r1",
     )
     output = tmp_path / "predictions.json"
@@ -107,7 +139,10 @@ def test_json_writer_round_trip_and_refuses_overwrite(tile, tmp_path):
 
 def test_geojson_writer_uses_wgs84_point_and_preserves_properties(tile, tmp_path):
     prediction = candidate_to_prediction(
-        candidate(), tile, band="VV", model_version="m1",
+        candidate(),
+        tile,
+        band="VV",
+        model_version="m1",
         processing_run_id="r1",
     )
     output = tmp_path / "predictions.geojson"
@@ -123,13 +158,19 @@ def test_geojson_writer_uses_wgs84_point_and_preserves_properties(tile, tmp_path
 
 def test_writers_reject_duplicate_ids(tile, tmp_path):
     prediction = candidate_to_prediction(
-        candidate(), tile, band="VV", model_version="m1",
+        candidate(),
+        tile,
+        band="VV",
+        model_version="m1",
         processing_run_id="r1",
     )
     with pytest.raises(ValueError, match="Duplicate"):
         write_predictions_json(
-            [prediction, prediction], tmp_path / "dup.json", manifest={"run": "r1"}
+            [prediction, prediction],
+            tmp_path / "dup.json",
+            manifest={"run": "r1"},
         )
+
 
 class _SyntheticDetector:
     """Deterministic detector that reports one fixed scene-coordinate target."""
@@ -139,15 +180,14 @@ class _SyntheticDetector:
     def predict(self, image, *, band, tile):
         global_col = 20.0
         global_row = 20.0
-
-        local_x = global_col - tile.col_off
-        local_y = global_row - tile.row_off
-
-        if 0 <= local_x < tile.width and 0 <= local_y < tile.height:
+        if (
+            tile.col_off <= global_col < tile.col_off + tile.width
+            and tile.row_off <= global_row < tile.row_off + tile.height
+        ):
             return [
                 DetectionCandidate(
-                    x_center=local_x,
-                    y_center=local_y,
+                    x_center=global_col - tile.col_off,
+                    y_center=global_row - tile.row_off,
                     width=8.0,
                     height=6.0,
                     score_raw=0.9,
@@ -157,23 +197,15 @@ class _SyntheticDetector:
         return []
 
 
-def test_full_scene_pipeline_streams_and_deduplicates(tmp_path):
-    import numpy as np
-    import rasterio
-    from rasterio.transform import from_origin
-
-    source = tmp_path / "synthetic_scene.tif"
-    output_json = tmp_path / "predictions.json"
-    output_geojson = tmp_path / "predictions.geojson"
-
-    data = np.full((40, 40), -10.0, dtype=np.float32)
-
+def _write_db_raster(path, *, width, height, data=None):
+    if data is None:
+        data = np.full((height, width), -10.0, dtype=np.float32)
     with rasterio.open(
-        source,
+        path,
         "w",
         driver="GTiff",
-        width=40,
-        height=40,
+        width=width,
+        height=height,
         count=1,
         dtype="float32",
         crs="EPSG:32631",
@@ -181,6 +213,56 @@ def test_full_scene_pipeline_streams_and_deduplicates(tmp_path):
         nodata=-9999.0,
     ) as dataset:
         dataset.write(data, 1)
+
+
+class _ConfiguredSyntheticDetector(_SyntheticDetector):
+    """Synthetic detector exposing explicit, auditable configuration metadata."""
+
+    model_version = "configured-synthetic-test-detector-v1"
+    checkpoint_sha256 = "a" * 64
+    device = "cpu"
+    imgsz = 1024
+    conf = 0.25
+    iou = 0.7
+    preprocessing_method = "test_preprocessing_method"
+    masked_pixel_fill_method = "test_masked_fill_method"
+
+
+def test_manifest_records_explicit_detector_metadata(tmp_path):
+    source = tmp_path / "configured_scene.tif"
+    output_json = tmp_path / "configured_predictions.json"
+    output_geojson = tmp_path / "configured_predictions.geojson"
+    _write_db_raster(source, width=16, height=16)
+
+    manifest = run_full_scene_inference(
+        source,
+        scene_id="configured-scene",
+        band="VV",
+        detector=_ConfiguredSyntheticDetector(),
+        output_json=output_json,
+        output_geojson=output_geojson,
+        processing_run_id="configured-run-001",
+        tile_size=16,
+        overlap=0,
+        seed=2026,
+    )
+
+    assert manifest["checkpoint_sha256"] == "a" * 64
+    assert manifest["detector_config"] == {
+        "device": "cpu",
+        "imgsz": 1024,
+        "conf": 0.25,
+        "iou": 0.7,
+        "preprocessing": "test_preprocessing_method",
+        "masked_pixel_fill": "test_masked_fill_method",
+    }
+
+
+def test_full_scene_pipeline_streams_and_deduplicates(tmp_path):
+    source = tmp_path / "synthetic_scene.tif"
+    output_json = tmp_path / "predictions.json"
+    output_geojson = tmp_path / "predictions.geojson"
+    _write_db_raster(source, width=40, height=40)
 
     manifest = run_full_scene_inference(
         source,
@@ -202,6 +284,9 @@ def test_full_scene_pipeline_streams_and_deduplicates(tmp_path):
     assert manifest["candidate_count_before_deduplication"] == 4
     assert manifest["prediction_count_after_deduplication"] == 1
     assert manifest["duplicates_suppressed"] == 3
+    assert manifest["checkpoint_sha256"] is None
+    assert manifest["detector_config"]["device"] is None
+    assert manifest["detector_config"]["preprocessing"] is None
 
     assert len(json_data["predictions"]) == 1
     assert len(geojson_data["features"]) == 1
@@ -233,14 +318,14 @@ def test_full_scene_pipeline_streams_and_deduplicates(tmp_path):
         )
 
 
-
 def test_deduplication_suppresses_same_tile_duplicates(tile):
     first = candidate_to_prediction(
-        candidate(), tile, band="VV", model_version="m1",
+        candidate(),
+        tile,
+        band="VV",
+        model_version="m1",
         processing_run_id="r1",
     )
-    from dataclasses import replace
-
     second = replace(
         first,
         detection_id="synthetic-second-id",
@@ -252,25 +337,27 @@ def test_deduplication_suppresses_same_tile_duplicates(tile):
 
 
 def test_explicit_run_config_overrides_conflicting_extra_config(tmp_path):
-    import numpy as np
-    import rasterio
-    from rasterio.transform import from_origin
-
     source = tmp_path / "config_scene.tif"
-    with rasterio.open(
-        source, "w", driver="GTiff", width=8, height=8, count=1,
-        dtype="float32", crs="EPSG:32631",
-        transform=from_origin(500000, 1000000, 10, 10),
-    ) as dataset:
-        dataset.write(np.full((8, 8), -10.0, dtype=np.float32), 1)
+    _write_db_raster(
+        source,
+        width=8,
+        height=8,
+        data=np.full((8, 8), -10.0, dtype=np.float32),
+    )
 
     output_json = tmp_path / "config_predictions.json"
     output_geojson = tmp_path / "config_predictions.geojson"
     manifest = run_full_scene_inference(
-        source, scene_id="config-scene", band="VV",
+        source,
+        scene_id="config-scene",
+        band="VV",
         detector=_SyntheticDetector(),
-        output_json=output_json, output_geojson=output_geojson,
-        processing_run_id="config-run", tile_size=8, overlap=0, seed=2026,
+        output_json=output_json,
+        output_geojson=output_geojson,
+        processing_run_id="config-run",
+        tile_size=8,
+        overlap=0,
+        seed=2026,
         config={"band": "VH", "seed": 99, "custom_option": "retained"},
     )
 

@@ -110,8 +110,15 @@ def _stable_id(
     class_name: str,
 ) -> str:
     canonical = json.dumps(
-        [scene_id, band, model_version, processing_run_id,
-         round(row, 4), round(col, 4), class_name],
+        [
+            scene_id,
+            band,
+            model_version,
+            processing_run_id,
+            round(row, 4),
+            round(col, 4),
+            class_name,
+        ],
         separators=(",", ":"),
         ensure_ascii=True,
     )
@@ -267,15 +274,17 @@ def write_predictions_geojson(
         properties = asdict(prediction)
         properties.pop("lon")
         properties.pop("lat")
-        features.append({
-            "type": "Feature",
-            "id": prediction.detection_id,
-            "geometry": {
-                "type": "Point",
-                "coordinates": [prediction.lon, prediction.lat],
-            },
-            "properties": properties,
-        })
+        features.append(
+            {
+                "type": "Feature",
+                "id": prediction.detection_id,
+                "geometry": {
+                    "type": "Point",
+                    "coordinates": [prediction.lon, prediction.lat],
+                },
+                "properties": properties,
+            }
+        )
     return _atomic_json(
         output_path,
         {
@@ -285,6 +294,7 @@ def write_predictions_geojson(
             "features": features,
         },
     )
+
 
 def _box_iou(a: ScenePrediction, b: ScenePrediction) -> float:
     """Axis-aligned pixel-box IoU; used only for duplicate suppression."""
@@ -397,7 +407,9 @@ def run_full_scene_inference(
         if not source_crs.is_projected:
             raise ValueError("Input raster must use a projected CRS")
         linear_units = source_crs.linear_units
-        if not linear_units or linear_units.lower() not in {"metre", "meter", "metres", "meters"}:
+        if not linear_units or linear_units.lower() not in {
+            "metre", "meter", "metres", "meters"
+        }:
             raise ValueError("Input projected CRS must use metre units")
 
     predictions: list[ScenePrediction] = []
@@ -463,6 +475,17 @@ def run_full_scene_inference(
     except importlib.metadata.PackageNotFoundError:
         package_versions = {"numpy": np.__version__}
 
+    # Record adapter settings when available without requiring custom detectors
+    # to implement the Ultralytics-specific attributes.
+    detector_config = {
+        "device": getattr(detector, "device", None),
+        "imgsz": getattr(detector, "imgsz", None),
+        "conf": getattr(detector, "conf", None),
+        "iou": getattr(detector, "iou", None),
+        "preprocessing": getattr(detector, "preprocessing_method", None),
+        "masked_pixel_fill": getattr(detector, "masked_pixel_fill_method", None),
+    }
+
     manifest: dict[str, object] = {
         "scene_id": scene_id,
         "band": band,
@@ -474,6 +497,8 @@ def run_full_scene_inference(
         "source_transform": list(source_transform)[:6],
         "radiometry_assumption": "calibrated Sigma0 dB converted to linear power",
         "model_version": detector.model_version,
+        "checkpoint_sha256": getattr(detector, "checkpoint_sha256", None),
+        "detector_config": detector_config,
         "processing_run_id": processing_run_id,
         "config": effective_config,
         "config_sha256": config_hash,
@@ -493,6 +518,10 @@ def run_full_scene_inference(
         "warnings": [
             "No detector accuracy is implied by successful pipeline execution.",
             "Overlap suppression approximates boxes as axis-aligned; orientation is not used.",
+            (
+                "The detector preprocessing is an implementation choice and is not "
+                "evidence of SAR-domain calibration."
+            ),
         ],
     }
 
