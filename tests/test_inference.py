@@ -1,7 +1,9 @@
 """Tests for geospatial prediction contracts and immutable output writers."""
 
+import hashlib
 import json
 from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -17,6 +19,7 @@ from phantom.detection.inference import (
     write_predictions_geojson,
     write_predictions_json,
 )
+from phantom.detection.yolo_obb_adapter import UltralyticsOBBDetector
 
 
 @pytest.fixture
@@ -256,6 +259,93 @@ def test_manifest_records_explicit_detector_metadata(tmp_path):
         "preprocessing": "test_preprocessing_method",
         "masked_pixel_fill": "test_masked_fill_method",
     }
+
+
+class _FakeUltralyticsModel:
+    """Return one deterministic OBB while recording the adapter call."""
+
+    def __init__(self):
+        self.calls = []
+
+    def predict(self, **kwargs):
+        self.calls.append(kwargs)
+        obb = SimpleNamespace(
+            xywhr=np.asarray([[8.0, 8.0, 4.0, 2.0, 0.25]], dtype=float),
+            conf=np.asarray([0.88], dtype=float),
+            cls=np.asarray([0], dtype=float),
+        )
+        return [SimpleNamespace(obb=obb, names={0: "ship"})]
+
+
+def test_obb_adapter_integrates_with_full_scene_inference(tmp_path):
+    source = tmp_path / "sar_scene.tif"
+    output_json = tmp_path / "sar_predictions.json"
+    output_geojson = tmp_path / "sar_predictions.geojson"
+    checkpoint = tmp_path / "test_checkpoint.pt"
+    checkpoint.write_bytes(b"deterministic fake checkpoint for integration test")
+    checkpoint_sha256 = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
+    _write_db_raster(source, width=16, height=16)
+
+    fake_model = _FakeUltralyticsModel()
+    detector = UltralyticsOBBDetector(
+        checkpoint,
+        device="cpu",
+        imgsz=64,
+        conf=0.2,
+        iou=0.6,
+        model=fake_model,
+    )
+
+    manifest = run_full_scene_inference(
+        source,
+        scene_id="adapter-integration-scene",
+        band="VV",
+        detector=detector,
+        output_json=output_json,
+        output_geojson=output_geojson,
+        processing_run_id="adapter-integration-run",
+        tile_size=16,
+        overlap=0,
+        seed=2026,
+    )
+
+    assert manifest["checkpoint_sha256"] == checkpoint_sha256
+    assert manifest["detector_config"] == {
+        "device": "cpu",
+        "imgsz": 64,
+        "conf": 0.2,
+        "iou": 0.6,
+        "preprocessing": "linear_power_percentile_1_99_to_uint8_rgb",
+        "masked_pixel_fill": "median_scaled_valid_pixels",
+    }
+    assert manifest["candidate_count_before_deduplication"] == 1
+    assert manifest["prediction_count_after_deduplication"] == 1
+    assert len(fake_model.calls) == 1
+
+    model_call = fake_model.calls[0]
+    assert model_call["imgsz"] == 64
+    assert model_call["conf"] == pytest.approx(0.2)
+    assert model_call["iou"] == pytest.approx(0.6)
+    assert model_call["device"] == "cpu"
+    assert model_call["source"].shape == (16, 16, 3)
+    assert model_call["source"].dtype == np.uint8
+
+    json_data = json.loads(output_json.read_text(encoding="utf-8"))
+    assert len(json_data["predictions"]) == 1
+    prediction = json_data["predictions"][0]
+    assert prediction["class_name"] == "ship"
+    assert prediction["orientation_rad"] == pytest.approx(0.25)
+    assert prediction["score_raw"] == pytest.approx(0.88)
+    assert prediction["attributes"]["preprocessing"] == (
+        "linear_power_percentile_1_99_to_uint8_rgb"
+    )
+    assert prediction["attributes"]["masked_pixel_fill"] == (
+        "median_scaled_valid_pixels"
+    )
+
+    geojson_data = json.loads(output_geojson.read_text(encoding="utf-8"))
+    assert len(geojson_data["features"]) == 1
+    assert geojson_data["features"][0]["properties"]["class_name"] == "ship"
 
 
 def test_full_scene_pipeline_streams_and_deduplicates(tmp_path):
